@@ -47,3 +47,15 @@ export function isObsidianChromeRoute(pathname: string | null | undefined): bool
 export function isHomeRoute(pathname: string | null | undefined): boolean {
   return pathname === '/';
 }
+
+/**
+ * Ad landing pages (Facebook "order now" traffic). They ship their own nav, order
+ * form and sticky order bar, so the global shell renders nothing around them: no
+ * header/footer, no WhatsApp bubble, no assistant orb, no voice dock, no cursor FX.
+ * Those floating buttons used to sit on top of the order button on phones.
+ */
+const AD_LANDING_EXACT = new Set<string>(['/murda']);
+
+export function isAdLandingRoute(pathname: string | null | undefined): boolean {
+  return !!pathname && AD_LANDING_EXACT.has(pathname);
+}
