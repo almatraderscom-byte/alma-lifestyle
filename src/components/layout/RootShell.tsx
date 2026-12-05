@@ -16,7 +16,7 @@ import { VoiceProvider } from '@/context/VoiceContext';
 import { AssistantWidget } from '@/components/assistant/AssistantWidget';
 import { VoiceDock } from '@/components/voice/VoiceDock';
 import { isEmbedPreviewMode } from '@/lib/homepage-config';
-import { isObsidianChromeRoute, isHomeRoute } from '@/lib/storefront/obsidian-routes';
+import { isObsidianChromeRoute, isHomeRoute, isAdLandingRoute } from '@/lib/storefront/obsidian-routes';
 import type { HeaderNavItem } from '@/lib/nav-menu';
 
 function StorefrontProviders({
@@ -107,6 +107,11 @@ export function RootShell({
 
   if (pathname?.startsWith('/admin')) {
     return <>{children}</>;
+  }
+
+  // Ad landing pages bring their own nav, form and order bar; nothing global floats over them.
+  if (isAdLandingRoute(pathname)) {
+    return <ToastProvider>{children}</ToastProvider>;
   }
 
   // Pages migrated onto the Obsidian design language ship their own

@@ -7,7 +7,7 @@ import { ScrollProgressBar } from '@/components/cinematic/ScrollProgressBar';
 import { RouteTransitionBar } from '@/components/cinematic/RouteTransitionBar';
 import { CinematicImageRevealInit } from '@/components/cinematic/CinematicImageRevealInit';
 import { isEmbedPreviewMode } from '@/lib/homepage-config';
-import { isObsidianChromeRoute } from '@/lib/storefront/obsidian-routes';
+import { isObsidianChromeRoute, isAdLandingRoute } from '@/lib/storefront/obsidian-routes';
 
 const ParticleAtmosphere = dynamic(
   () => import('@/components/cinematic/ParticleAtmosphere').then((m) => m.ParticleAtmosphere),
@@ -48,7 +48,7 @@ export function CinematicGlobalChrome() {
   // must NOT run on any of them — otherwise two mouse effects overlap and two
   // route bars stack. Keep only the Obsidian FX there; legacy chrome remains for
   // any not-yet-migrated storefront route (e.g. /collections, /new, /wishlist).
-  if (isObsidianChromeRoute(pathname)) return null;
+  if (isObsidianChromeRoute(pathname) || isAdLandingRoute(pathname)) return null;
 
   return (
     <>
