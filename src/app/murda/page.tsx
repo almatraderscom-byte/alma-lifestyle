@@ -13,7 +13,14 @@ import { MURDA_MOSHARI_PAGE } from '@/lib/content';
  */
 export const revalidate = 60;
 
-const MURDA_SLUG = 'smart-murda-moshari';
+/**
+ * The murda product as it lives in the shop database (admin panel), owner-confirmed price ৳1,980
+ * (2026-12-05). Do NOT point this at the static catalog slug `smart-murda-moshari`: no published
+ * database row has that slug, so the order API tries to create one and fails on the duplicate SKU
+ * ("এই SKU আগে থেকে অন্য পণ্যে আছে"), and the order is lost.
+ */
+const MURDA_SLUG = 'smart-murda-mosari-double-size-mm01';
+const FALLBACK_PRICE = 1980;
 
 /* Fonts: Anek Bangla (display, width axis) and Hind Siliguri 300–600, as in the approved design.
    Loaded as one Google Fonts stylesheet on this page only (a second next/font load of the same
@@ -41,7 +48,7 @@ export default async function MurdaLandingPage() {
     loadPublicSettingsServer(),
   ]);
   const product = loaded ? mergeStaticProductOverrides(loaded) : null;
-  const price = Math.round(product?.price ?? 1790);
+  const price = Math.round(product?.price ?? FALLBACK_PRICE);
   const compareAtPrice = product?.compareAtPrice != null ? Math.round(product.compareAtPrice) : null;
   const charges = getZoneCharges(settings);
 
@@ -51,6 +58,7 @@ export default async function MurdaLandingPage() {
     <link rel="stylesheet" href={FONTS_HREF} precedence="default" />
     <MurdaCinema
       fontClassName="mc-fonts"
+      /* If the database read fails, the slug still resolves to the same published row in the order API. */
       productId={product?.id ?? MURDA_SLUG}
       productSlug={product?.slug ?? MURDA_SLUG}
       productTitle={product?.title ?? 'স্মার্ট মুর্দা মশারী'}
