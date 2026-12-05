@@ -277,3 +277,5 @@ html.lenis.lenis-smooth{scroll-behavior:auto!important}
 @media(prefers-reduced-motion:reduce){.mc *,.mc *::before,.mc *::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}
 .mc .seal circle,.mc .seal path{stroke-dashoffset:0}
 .mc .done .no{opacity:1}}
+/* this page loads Anek Bangla + Hind Siliguri (300–600) from Google Fonts itself */
+.mc.mc-fonts{--font-anek:"Anek Bangla";--font-hind-siliguri:"Hind Siliguri"}

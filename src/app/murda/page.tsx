@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { Anek_Bangla, Hind_Siliguri } from 'next/font/google';
 import { MurdaCinema } from '@/components/murda-cinema/MurdaCinema';
 import { mergeStaticProductOverrides } from '@/lib/products-data';
 import { loadProductBySlugServer, loadPublicSettingsServer } from '@/lib/storefront/server-data';
@@ -16,20 +15,11 @@ export const revalidate = 60;
 
 const MURDA_SLUG = 'smart-murda-moshari';
 
-const anek = Anek_Bangla({
-  subsets: ['bengali'],
-  variable: '--font-anek',
-  axes: ['wdth'],
-  display: 'swap',
-});
-
-/* The page sets body text at weight 300, which the shop-wide font load does not include. */
-const hind = Hind_Siliguri({
-  subsets: ['bengali'],
-  variable: '--font-hind-siliguri',
-  weight: ['300', '400', '500', '600'],
-  display: 'swap',
-});
+/* Fonts: Anek Bangla (display, width axis) and Hind Siliguri 300–600, as in the approved design.
+   Loaded as one Google Fonts stylesheet on this page only (a second next/font load of the same
+   families broke the shop's Turbopack font build). */
+const FONTS_HREF =
+  'https://fonts.googleapis.com/css2?family=Anek+Bangla:wdth,wght@75..125,300..800&family=Hind+Siliguri:wght@300;400;500;600&display=swap';
 
 export const metadata: Metadata = {
   title: 'স্মার্ট মুর্দা মশারি · শেষ বিদায় হোক পূর্ণ পর্দা আর সম্মানে',
@@ -56,8 +46,11 @@ export default async function MurdaLandingPage() {
   const charges = getZoneCharges(settings);
 
   return (
+    <>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+    <link rel="stylesheet" href={FONTS_HREF} precedence="default" />
     <MurdaCinema
-      fontClassName={`${anek.variable} ${hind.variable}`}
+      fontClassName="mc-fonts"
       productId={product?.id ?? MURDA_SLUG}
       productSlug={product?.slug ?? MURDA_SLUG}
       productTitle={product?.title ?? 'স্মার্ট মুর্দা মশারী'}
@@ -68,5 +61,6 @@ export default async function MurdaLandingPage() {
       freeThreshold={Math.round(getFreeDeliveryThreshold(settings))}
       whatsappNumber={MURDA_MOSHARI_PAGE.hero.whatsappNumber}
     />
+    </>
   );
 }
