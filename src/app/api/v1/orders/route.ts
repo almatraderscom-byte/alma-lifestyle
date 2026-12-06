@@ -153,6 +153,8 @@ export async function POST(request: NextRequest) {
           unitPriceBdt: live?.price ?? item.unitPriceBdt,
           productTitle: live?.title ?? (item.productTitle || product.title),
           productSku: item.productSku || product.sku,
+          /* the database product's own SKU (never the client's), for the ERP's stock / Smart China Hub match */
+          dbSku: product.sku ?? null,
           variantSize: variant?.size ?? null,
           variantColor: variant?.color ?? null,
         };
@@ -234,8 +236,10 @@ export async function POST(request: NextRequest) {
       deliveryPostal: created.shipping_postal_code,
       notes: created.notes,
       totalBdt: serverTotal,
+      shippingBdt: parsed.data.shippingCostBdt,
       items: pricedItems.map((i) => ({
         product_name: i.productTitle,
+        sku: i.dbSku || i.productSku || null,
         collection_name: i.productSku || 'Website',
         size: i.variantSize,
         color: i.variantColor,

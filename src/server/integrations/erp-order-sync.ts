@@ -6,6 +6,8 @@ export type ErpSyncResult =
 
 type ErpOrderLine = {
   product_name: string;
+  /** The shop product's own SKU (e.g. MM01): the ERP matches it to its stock / Smart China Hub row. */
+  sku?: string | null;
   collection_name?: string;
   size?: string | null;
   color?: string | null;
@@ -25,6 +27,8 @@ export type ErpOrderSyncInput = {
   deliveryPostal?: string | null;
   notes?: string | null;
   totalBdt: number;
+  /** Delivery charge inside totalBdt (0 = free, e.g. a mosque order from /murda). */
+  shippingBdt?: number | null;
   items: ErpOrderLine[];
 };
 
@@ -54,9 +58,11 @@ export async function syncOrderToErp(input: ErpOrderSyncInput): Promise<ErpSyncR
     delivery_postal: input.deliveryPostal || null,
     notes: input.notes || null,
     total: input.totalBdt,
+    shipping_fee: input.shippingBdt ?? null,
     currency: 'BDT',
     items: input.items.map((item) => ({
       product_name: item.product_name,
+      sku: item.sku || undefined,
       collection_name: item.collection_name,
       size: item.size || undefined,
       color: item.color || undefined,
