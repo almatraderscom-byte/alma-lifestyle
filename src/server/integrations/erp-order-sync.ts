@@ -30,6 +30,14 @@ export type ErpOrderSyncInput = {
   /** Delivery charge inside totalBdt (0 = free, e.g. a mosque order from /murda). */
   shippingBdt?: number | null;
   items: ErpOrderLine[];
+  /** Browser identifiers for the Meta Conversions API Purchase the ERP sends (never stored by the ERP). */
+  meta?: {
+    fbp?: string | null;
+    fbc?: string | null;
+    clientIp?: string | null;
+    clientUa?: string | null;
+    sourceUrl?: string | null;
+  };
 };
 
 function erpConfigured() {
@@ -69,6 +77,15 @@ export async function syncOrderToErp(input: ErpOrderSyncInput): Promise<ErpSyncR
       quantity: item.quantity,
       unit_price: item.unit_price,
     })),
+    meta: input.meta
+      ? {
+          fbp: input.meta.fbp || null,
+          fbc: input.meta.fbc || null,
+          client_ip: input.meta.clientIp || null,
+          client_ua: input.meta.clientUa || null,
+          source_url: input.meta.sourceUrl || null,
+        }
+      : undefined,
   };
 
   try {

@@ -226,6 +226,14 @@ export async function POST(request: NextRequest) {
     const notificationsPromise = sendOrderCreationNotifications(notificationPayload);
     const erpSyncPromise = syncOrderToErp({
       websiteOrderId: created.order_number,
+      /* Meta Conversions API: the ERP sends Purchase with these, matched to the browser's Purchase by the order number */
+      meta: {
+        fbp: request.cookies.get('_fbp')?.value ?? null,
+        fbc: request.cookies.get('_fbc')?.value ?? null,
+        clientIp: (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || null,
+        clientUa: request.headers.get('user-agent'),
+        sourceUrl: request.headers.get('referer'),
+      },
       orderUuid: created.id,
       customerName: created.customer_name,
       customerPhone: created.customer_phone,

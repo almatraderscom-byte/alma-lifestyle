@@ -7,7 +7,7 @@
  */
 import { createOrderApi } from '@/lib/admin-api';
 import { CHECKOUT } from '@/lib/content';
-import { trackInitiateCheckout, trackPurchaseOnce, trackViewContent } from '@/lib/pixel';
+import { trackInitiateCheckout, trackPurchaseOnce, trackStep, trackViewContent } from '@/lib/pixel';
 
 export interface MurdaRuntimeOptions {
   productId: string;
@@ -54,6 +54,14 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
       if (typeof navigator.vibrate === 'function') navigator.vibrate(8);
       else hl.click();
     } catch { /* no haptics on this phone */ }
+  };
+
+  /* funnel steps (Meta custom events Murda_*): each once per visit, so the counts show where visitors stop */
+  const stepsSent = new Set<string>();
+  const step = (n: string) => {
+    if (stepsSent.has(n)) return;
+    stepsSent.add(n);
+    trackStep('Murda_' + n);
   };
 
   /* headline words rise one by one (split on spaces only, so Bangla letters stay whole) */
@@ -109,13 +117,18 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
   const first = (e: Event) => {
     if (userSet || (e.target as Element | null)?.closest?.('#snd')) return;
     /* keep listening until a tap really starts the sound */
-    sound(true).then((ok) => { if (ok) stopFirst(); });
+    sound(true).then((ok) => { if (ok) { stopFirst(); step('sound_on'); } });
   };
   const stopFirst = () => evs.forEach((t) => document.removeEventListener(t, first, true));
   evs.forEach((t) => document.addEventListener(t, first, { capture: true, signal: ac.signal }));
   snd.addEventListener('click', () => { userSet = true; stopFirst(); tick(); sound(v.muted); }, sig);
   v.addEventListener('timeupdate', () => {
     $('vp').style.transform = 'scaleX(' + (v.currentTime / (v.duration || 50)).toFixed(4) + ')';
+    if (v.duration) {
+      const r = v.currentTime / v.duration;
+      if (r >= 0.5) step('film_half');
+      if (r >= 0.95) step('film_end');
+    }
   }, sig);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) v.pause();
@@ -128,6 +141,10 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
     const h = innerHeight;
     root.style.setProperty('--dim', Math.min(0.32, Math.max(0, (y - h * 0.25) / h) * 0.4).toFixed(3));
     root.style.setProperty('--p', Math.min(1, y / (h * 2)).toFixed(3));
+    const depth = y / Math.max(1, document.documentElement.scrollHeight - h);
+    if (depth >= 0.25) step('scroll_25');
+    if (depth >= 0.5) step('scroll_50');
+    if (depth >= 0.75) step('scroll_75');
   };
   addEventListener('scroll', onScroll, { passive: true, signal: ac.signal });
   onScroll();
@@ -154,7 +171,7 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
   observers.push(io);
 
   /* every order button: a light tick */
-  root.querySelectorAll<HTMLAnchorElement>('a[href="#order"]').forEach((a) => a.addEventListener('click', tick, sig));
+  root.querySelectorAll<HTMLAnchorElement>('a[href="#order"]').forEach((a) => a.addEventListener('click', () => { tick(); step('order_btn'); }, sig));
 
   /* order bar: shows once the hero button is gone, hides while the form is on screen */
   let heroGone = false;
@@ -164,7 +181,7 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
   const upd = () => sbar.classList.toggle('on', heroGone && !formIn && !panel.classList.contains('ok'));
   const io2 = new IntersectionObserver(([e]) => { heroGone = !e.isIntersecting && e.boundingClientRect.top < 0; upd(); });
   io2.observe($('heroCta'));
-  const io3 = new IntersectionObserver(([e]) => { formIn = e.isIntersecting; upd(); }, { threshold: 0.12 });
+  const io3 = new IntersectionObserver(([e]) => { formIn = e.isIntersecting; if (formIn) step('form_seen'); upd(); }, { threshold: 0.12 });
   io3.observe(panel);
   observers.push(io2, io3);
 
@@ -214,11 +231,14 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
     r.forEach(([id, ok]) => $(id).classList.toggle('bad', !ok));
     const firstBad = r.find((x) => !x[1]);
     if (firstBad) $(firstBad[0]).querySelector<HTMLElement>('input,textarea')?.focus();
-    return !firstBad;
+    return firstBad ? firstBad[0] : '';
   }
   [nameEl, phoneEl, addrEl].forEach((el) =>
     el.addEventListener('input', () => el.closest('.f')?.classList.remove('bad'), sig)
   );
+  nameEl.addEventListener('focus', () => step('field_name'), sig);
+  phoneEl.addEventListener('focus', () => step('field_phone'), sig);
+  addrEl.addEventListener('focus', () => step('field_addr'), sig);
   /* keyboard "next" moves to the next field like a native form */
   nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); phoneEl.focus(); } }, sig);
   phoneEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addrEl.focus(); } }, sig);
@@ -261,7 +281,9 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     $('fail').classList.remove('on');
-    if (!check()) { tick(); return; }
+    step('submit_try');
+    const bad = check();
+    if (bad) { step('bad_' + bad.slice(1).toLowerCase()); tick(); return; }
     tick();
     busy(true);
     const { sub, del, t } = total();
@@ -294,13 +316,16 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () =>
         num_items: qty,
         contents: [{ id: opt.productId, quantity: qty, item_price: PRICE }],
       });
+      step('order_ok');
       success(created.orderNumber, t);
     } catch {
+      step('order_fail');
       busy(false);
       $('fail').classList.add('on');
     }
   }, sig);
 
+  $('waOrder').addEventListener('click', () => step('whatsapp'), sig);
   $<HTMLAnchorElement>('waOrder').href =
     'https://wa.me/' + opt.whatsappNumber + '?text=' + encodeURIComponent('আসসালামু আলাইকুম। আমি স্মার্ট মুর্দা মশারী অর্ডার করতে চাই।');
 

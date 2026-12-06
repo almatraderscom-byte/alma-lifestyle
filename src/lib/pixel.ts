@@ -39,7 +39,7 @@ export interface TrackViewContentParams {
   content_type?: 'product';
 }
 
-type FbqFn = ((command: string, event?: string, params?: object) => void) & {
+type FbqFn = ((command: string, event?: string, params?: object, options?: { eventID?: string }) => void) & {
   loaded?: boolean;
   queue?: unknown[];
   callMethod?: (...args: unknown[]) => void;
@@ -111,7 +111,11 @@ function ga4Mirror(event: string, params?: object): void {
   window.gtag('event', name, out);
 }
 
-function pixelTrack(event: string, params?: object): void {
+/**
+ * eventID: the same id the server sends to the Conversions API (the ERP sends Purchase with the
+ * order number), so Meta counts the browser and server copy of one order once.
+ */
+function pixelTrack(event: string, params?: object, eventId?: string): void {
   if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
     void import('@/lib/pixel-dev').then(({ recordPixelEvent }) => {
       recordPixelEvent(event, params as Record<string, unknown> | undefined, 'pixel.ts');
@@ -133,7 +137,36 @@ function pixelTrack(event: string, params?: object): void {
     return;
   }
 
-  window.fbq('track', event, params);
+  if (eventId) window.fbq('track', event, params, { eventID: eventId });
+  else window.fbq('track', event, params);
+}
+
+/**
+ * A landing page's own funnel step (e.g. Murda_form_seen) as a Meta custom event + GA4 event.
+ * One event name per step, so Events Manager / the pixel stats API count each step on its own.
+ * Custom events never steer ad delivery; they only show where visitors stop.
+ */
+export function trackStep(name: string): void {
+  if (typeof window === 'undefined') return;
+  const safe = name.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40);
+  try {
+    if (typeof window.gtag === 'function') window.gtag('event', safe.toLowerCase());
+  } catch {
+    /* analytics must never break the shop */
+  }
+  /* the pixel script loads after the page is interactive: an early step waits for it (up to ~6 s) */
+  const meta = (tries: number) => {
+    if (!window.fbq) {
+      if (tries > 0) window.setTimeout(() => meta(tries - 1), 500);
+      return;
+    }
+    try {
+      window.fbq('trackCustom', safe);
+    } catch {
+      /* analytics must never break the shop */
+    }
+  };
+  meta(12);
 }
 
 export function trackAddToCart(params: TrackAddToCartParams): void {
@@ -153,7 +186,7 @@ export function trackPurchase(params: TrackPurchaseParams): void {
     contents: params.contents,
     num_items: params.num_items,
     ...(params.order_id ? { order_id: params.order_id } : {}),
-  });
+  }, params.order_id || undefined);
 }
 
 /** Fire Purchase once per order number (survives confirmation page refresh). */
