@@ -239,8 +239,9 @@ export async function POST(request: NextRequest) {
       shippingBdt: parsed.data.shippingCostBdt,
       items: pricedItems.map((i) => ({
         product_name: i.productTitle,
-        sku: i.dbSku || i.productSku || null,
-        collection_name: i.productSku || 'Website',
+        /* only the database SKU — a client-sent one must never steer the ERP's stock / SCH match */
+        sku: i.dbSku ?? null,
+        collection_name: i.dbSku || 'Website',
         size: i.variantSize,
         color: i.variantColor,
         quantity: i.quantity,
