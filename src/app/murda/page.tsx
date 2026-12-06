@@ -6,8 +6,9 @@ import { getFreeDeliveryThreshold, getZoneCharges } from '@/lib/delivery-setting
 import { MURDA_MOSHARI_PAGE } from '@/lib/content';
 
 /**
- * /murda — the Facebook "order now" landing for the Smart Murda Moshari (approved design round 6,
- * 2026-12-05). One page: film, story, size, pack contents, and a 3-field cash-on-delivery form that
+ * /murda — the Facebook "order now" landing for the Smart Murda Moshari: the full-video design the owner
+ * approved on 2026-12-06 (the ad film plays full screen behind the page, sound from the first tap, the order
+ * form by the fourth screen, mosque orders ship free). One page: film, story, size, pack contents, and a form that
  * posts to the shop's order API (saved in the shop and synced to the ERP like any checkout order).
  * The long product page at /products/smart-murda-moshari is untouched.
  */
@@ -39,7 +40,7 @@ export const metadata: Metadata = {
     description: 'শেষ বিদায় হোক পূর্ণ পর্দা আর সম্মানে। ক্যাশ অন ডেলিভারি, সারাদেশে।',
     images: ['/murda/f/film.jpg'],
   },
-  other: { 'theme-color': '#0a0908' },
+  other: { 'theme-color': '#0a0908', 'format-detection': 'telephone=no' },
 };
 
 export default async function MurdaLandingPage() {
@@ -57,7 +58,6 @@ export default async function MurdaLandingPage() {
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
     <link rel="stylesheet" href={FONTS_HREF} precedence="default" />
     <MurdaCinema
-      fontClassName="mc-fonts"
       /* If the database read fails, the slug still resolves to the same published row in the order API. */
       productId={product?.id ?? MURDA_SLUG}
       productSlug={product?.slug ?? MURDA_SLUG}

@@ -1,20 +1,13 @@
 /**
- * Murda moshari ad landing — order form, sound, film player, nav, scroll scene value.
- * Ported from the approved round 6 sample; the sample's fake submit is replaced by the
- * shop's real order API (POST /api/v1/orders), which saves the order and syncs it to the ERP.
+ * Murda moshari ad landing — runtime for the full-video design approved 2026-12-06.
+ * The ad film plays full screen behind the page; the first tap anywhere turns its sound on (phones allow
+ * sound only after a tap) and the header button turns it off or on again. Order form posts to the shop's
+ * real order API (POST /api/v1/orders), which saves the order and syncs it to the ERP.
+ * Orders for a mosque ship free (owner, 2026-12-06).
  */
 import { createOrderApi } from '@/lib/admin-api';
 import { CHECKOUT } from '@/lib/content';
 import { trackInitiateCheckout, trackPurchaseOnce, trackViewContent } from '@/lib/pixel';
-
-export interface MurdaShared {
-  reduce: boolean;
-  D: string;
-  vel: number;
-  lite?: boolean;
-  lenis?: { stop(): void; start(): void; scrollTo(t: string | number | HTMLElement, o?: object): void };
-  sceneAt: () => { s: number; white: number; gone: boolean };
-}
 
 export interface MurdaRuntimeOptions {
   productId: string;
@@ -29,65 +22,186 @@ export interface MurdaRuntimeOptions {
 
 const D = '০১২৩৪৫৬৭৮৯';
 export const bn = (n: number) => Math.round(n).toLocaleString('en-IN').replace(/\d/g, (d) => D[+d]);
+const bnDigits = (s: string) => s.replace(/\d/g, (d) => D[+d]);
 const toEn = (s: string) => s.replace(/[০-৯]/g, (c) => String(D.indexOf(c)));
 
-export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions, M: MurdaShared): () => void {
+export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions): () => void {
   const ac = new AbortController();
   const sig = { signal: ac.signal } as const;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const observers: IntersectionObserver[] = [];
-  const reduce = M.reduce;
+  const timers: number[] = [];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const PRICE = opt.price;
+
+  /* iOS: :active press states need a touch listener; dark rubber-band behind the page */
+  document.addEventListener('touchstart', () => {}, { passive: true, signal: ac.signal });
+  const bodyBg = document.body.style.background;
+  document.body.style.background = '#0a0908';
+
+  /* haptics: Android vibrates; iOS (WebKit 18+) ticks when a hidden switch is toggled inside a tap */
+  const hl = document.createElement('label');
+  hl.setAttribute('aria-hidden', 'true');
+  hl.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
+  const hi = document.createElement('input');
+  hi.type = 'checkbox';
+  hi.setAttribute('switch', '');
+  hi.tabIndex = -1;
+  hl.append(hi);
+  root.append(hl);
+  const tick = () => {
+    try {
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(8);
+      else hl.click();
+    } catch { /* no haptics on this phone */ }
+  };
+
+  /* headline words rise one by one (split on spaces only, so Bangla letters stay whole) */
+  const h1 = $('h1');
+  if (!h1.dataset.split) {
+    h1.dataset.split = '1';
+    const words = (h1.textContent || '').split(' ');
+    h1.textContent = '';
+    words.forEach((w, i) => {
+      const s = document.createElement('span');
+      s.className = 'w';
+      s.style.setProperty('--i', String(i));
+      s.textContent = w;
+      if (i) h1.append(' ');
+      h1.append(s);
+    });
+  }
+
+  /* curtains part once the film can show (at most 1.2 s) */
+  const v = $<HTMLVideoElement>('v');
+  let opened = false;
+  const open = () => {
+    if (opened) return;
+    opened = true;
+    root.classList.add('open');
+    requestAnimationFrame(() => root.classList.add('ready'));
+  };
+  v.addEventListener('playing', open, sig);
+  timers.push(window.setTimeout(open, 1200));
+  v.play().catch(() => {});
+
+  /* sound: on from the first tap anywhere; the header button then turns it off or on */
+  const snd = $('snd');
+  const sndT = $('sndT');
+  let userSet = false;
+  function sound(on: boolean): Promise<boolean> {
+    if (on) {
+      v.muted = false;
+      return v.play().then(() => {
+        snd.classList.add('on');
+        snd.setAttribute('aria-pressed', 'true');
+        sndT.textContent = 'শব্দ';
+        return true;
+      }).catch(() => { v.muted = true; return false; });
+    }
+    v.muted = true;
+    snd.classList.remove('on');
+    snd.setAttribute('aria-pressed', 'false');
+    sndT.textContent = 'বন্ধ';
+    return Promise.resolve(false);
+  }
+  const evs = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+  const first = (e: Event) => {
+    if (userSet || (e.target as Element | null)?.closest?.('#snd')) return;
+    /* keep listening until a tap really starts the sound */
+    sound(true).then((ok) => { if (ok) stopFirst(); });
+  };
+  const stopFirst = () => evs.forEach((t) => document.removeEventListener(t, first, true));
+  evs.forEach((t) => document.addEventListener(t, first, { capture: true, signal: ac.signal }));
+  snd.addEventListener('click', () => { userSet = true; stopFirst(); tick(); sound(v.muted); }, sig);
+  v.addEventListener('timeupdate', () => {
+    $('vp').style.transform = 'scaleX(' + (v.currentTime / (v.duration || 50)).toFixed(4) + ')';
+  }, sig);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) v.pause();
+    else v.play().catch(() => {});
+  }, sig);
+
+  /* the film dims a little as words come up, so text always reads */
+  const onScroll = () => {
+    const y = scrollY;
+    const h = innerHeight;
+    root.style.setProperty('--dim', Math.min(0.32, Math.max(0, (y - h * 0.25) / h) * 0.4).toFixed(3));
+    root.style.setProperty('--p', Math.min(1, y / (h * 2)).toFixed(3));
+  };
+  addEventListener('scroll', onScroll, { passive: true, signal: ac.signal });
+  onScroll();
+
+  /* chapters rise in once and stay; size numbers count up */
+  const count = (el: Element) => {
+    el.querySelectorAll<HTMLElement>('[data-to]').forEach((b) => {
+      const to = +(b.dataset.to || 0);
+      const t0 = performance.now();
+      const dur = reduce ? 0 : 1300;
+      const st = (n: number) => {
+        const k = dur ? Math.min(1, (n - t0) / dur) : 1;
+        const e = 1 - Math.pow(1 - k, 3);
+        b.textContent = bnDigits((to * e).toFixed(1));
+        if (k < 1) requestAnimationFrame(st);
+      };
+      requestAnimationFrame(st);
+    });
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); count(e.target); }
+  }), { threshold: 0.18, rootMargin: '0px 0px -8% 0px' });
+  root.querySelectorAll('.rv').forEach((el) => io.observe(el));
+  observers.push(io);
+
+  /* every order button: a light tick */
+  root.querySelectorAll<HTMLAnchorElement>('a[href="#order"]').forEach((a) => a.addEventListener('click', tick, sig));
+
+  /* order bar: shows once the hero button is gone, hides while the form is on screen */
+  let heroGone = false;
+  let formIn = false;
+  const sbar = $('sbar');
+  const panel = $('panel');
+  const upd = () => sbar.classList.toggle('on', heroGone && !formIn && !panel.classList.contains('ok'));
+  const io2 = new IntersectionObserver(([e]) => { heroGone = !e.isIntersecting && e.boundingClientRect.top < 0; upd(); });
+  io2.observe($('heroCta'));
+  const io3 = new IntersectionObserver(([e]) => { formIn = e.isIntersecting; upd(); }, { threshold: 0.12 });
+  io3.observe(panel);
+  observers.push(io2, io3);
 
   /* ---------- order form ---------- */
   let qty = 1;
-  const odo = $('odo');
-  let odoV = 0;
-  let odoRaf = 0;
-  function setOdo(n: number) {
-    cancelAnimationFrame(odoRaf);
-    const from = odoV;
-    const t0 = performance.now();
-    const dur = reduce ? 0 : 650;
-    const step = (now: number) => {
-      const k = dur ? Math.min(1, (now - t0) / dur) : 1;
-      const e = 1 - Math.pow(1 - k, 3);
-      odoV = from + (n - from) * e;
-      odo.textContent = bn(odoV);
-      if (k < 1) odoRaf = requestAnimationFrame(step);
-      else odoV = n;
-    };
-    odoRaf = requestAnimationFrame(step);
-    odo.setAttribute('aria-label', 'মোট ' + bn(n) + ' টাকা');
-  }
+  const form = $<HTMLFormElement>('form');
+  const forMosque = $<HTMLInputElement>('forMosque');
   const zoneInput = () => root.querySelector<HTMLInputElement>('input[name=zone]:checked')!;
   function delivery(subtotal: number) {
-    if (subtotal >= opt.freeThreshold) return 0;
+    if (forMosque.checked) return 0;
+    if (opt.freeThreshold > 0 && subtotal >= opt.freeThreshold) return 0;
     return zoneInput().value === 'dhaka' ? opt.dhakaCharge : opt.outsideCharge;
   }
   function total() {
     const sub = PRICE * qty;
     const del = delivery(sub);
+    form.classList.toggle('mosque', forMosque.checked);
     $('q').textContent = bn(qty);
     $('sq').textContent = bn(qty);
     $('sp').textContent = '৳' + bn(sub);
-    $('sd').textContent = del === 0 ? 'ফ্রি' : '৳' + bn(del);
+    const sd = $('sd');
+    sd.textContent = del === 0 ? (forMosque.checked ? 'ফ্রি (মসজিদ)' : 'ফ্রি') : '৳' + bn(del);
+    sd.classList.toggle('sd-free', del === 0);
     const t = sub + del;
-    setOdo(t);
+    $('st').textContent = '৳' + bn(t);
     return { sub, del, t };
   }
-  $('minus').addEventListener('click', () => { qty = Math.max(1, qty - 1); total(); }, sig);
-  $('plus').addEventListener('click', () => { qty = Math.min(10, qty + 1); total(); }, sig);
-  root.querySelectorAll<HTMLInputElement>('input[name=zone]').forEach((r) => r.addEventListener('change', total, sig));
-  setOdo(1000);
-  const panel = $('panel');
-  const io1 = new IntersectionObserver(([e], o) => { if (e.isIntersecting) { total(); o.disconnect(); } }, { threshold: 0.3 });
-  io1.observe(panel);
-  observers.push(io1);
-  $('giftLink').addEventListener('click', () => { $<HTMLInputElement>('forMosque').checked = true; }, sig);
+  total();
+  $('minus').addEventListener('click', () => { qty = Math.max(1, qty - 1); tick(); total(); }, sig);
+  $('plus').addEventListener('click', () => { qty = Math.min(10, qty + 1); tick(); total(); }, sig);
+  root.querySelectorAll<HTMLInputElement>('input[name=zone],input[name=for]').forEach((r) =>
+    r.addEventListener('change', () => { tick(); total(); }, sig)
+  );
+  $('giftLink').addEventListener('click', () => { forMosque.checked = true; total(); }, sig);
 
-  const phoneNorm = (v: string) => toEn(v).replace(/[\s-]/g, '').replace(/^(\+?88)/, '');
-  const phoneOk = (v: string) => /^01[3-9]\d{8}$/.test(phoneNorm(v));
+  const phoneNorm = (val: string) => toEn(val).replace(/[\s-]/g, '').replace(/^(\+?88)/, '');
+  const phoneOk = (val: string) => /^01[3-9]\d{8}$/.test(phoneNorm(val));
   const nameEl = $<HTMLInputElement>('name');
   const phoneEl = $<HTMLInputElement>('phone');
   const addrEl = $<HTMLTextAreaElement>('addr');
@@ -98,28 +212,30 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions, M: Mur
       ['fAddr', addrEl.value.trim().length >= 8],
     ];
     r.forEach(([id, ok]) => $(id).classList.toggle('bad', !ok));
-    const first = r.find((x) => !x[1]);
-    if (first) $(first[0]).querySelector<HTMLElement>('input,textarea')?.focus();
-    return !first;
+    const firstBad = r.find((x) => !x[1]);
+    if (firstBad) $(firstBad[0]).querySelector<HTMLElement>('input,textarea')?.focus();
+    return !firstBad;
   }
   [nameEl, phoneEl, addrEl].forEach((el) =>
     el.addEventListener('input', () => el.closest('.f')?.classList.remove('bad'), sig)
   );
+  /* keyboard "next" moves to the next field like a native form */
+  nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); phoneEl.focus(); } }, sig);
+  phoneEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addrEl.focus(); } }, sig);
 
   /* Meta Pixel: the page is a product view; the first touch of the form starts checkout.
      The pixel script loads after the page is interactive, so the view waits for it (up to 6 s). */
-  let pixelWait = 0;
   const sendView = (tries: number) => {
     const w = window as Window & { fbq?: unknown };
     if (w.fbq || tries <= 0) {
       trackViewContent({ content_id: opt.productId, content_name: opt.productTitle, value: PRICE, currency: 'BDT', content_type: 'product' });
       return;
     }
-    pixelWait = window.setTimeout(() => sendView(tries - 1), 300);
+    timers.push(window.setTimeout(() => sendView(tries - 1), 300));
   };
   sendView(20);
   let started = false;
-  $('form').addEventListener('focusin', () => {
+  form.addEventListener('focusin', () => {
     if (started) return;
     started = true;
     trackInitiateCheckout({ value: PRICE * qty, currency: 'BDT', num_items: qty, contents: [{ id: opt.productId, quantity: qty, item_price: PRICE }] });
@@ -134,26 +250,28 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions, M: Mur
   function success(orderNumber: string, t: number) {
     busy(false);
     $('ono').textContent = orderNumber;
-    $('osum').textContent = 'মুর্দা মশারি × ' + bn(qty) + ' · মোট ৳' + bn(t);
+    $('osum').textContent = 'মুর্দা মশারি × ' + bn(qty) + ' · মোট ৳' + bn(t) + (forMosque.checked ? ' · ডেলিভারি ফ্রি' : '');
     panel.classList.remove('ok');
     void panel.offsetHeight;
     panel.classList.add('ok');
-    updBar();
+    tick();
+    upd();
     panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
   }
-  $('form').addEventListener('submit', async (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     $('fail').classList.remove('on');
-    if (!check()) return;
+    if (!check()) { tick(); return; }
+    tick();
     busy(true);
     const { sub, del, t } = total();
-    const forMosque = $<HTMLInputElement>('forMosque').checked;
+    const mosque = forMosque.checked;
     const inside = zoneInput().value === 'dhaka';
     try {
       const created = await createOrderApi({
         customerName: nameEl.value.trim(),
         customerPhone: phoneNorm(phoneEl.value),
-        shippingAddress: addrEl.value.trim() + (forMosque ? ' (মসজিদে দানের জন্য)' : ''),
+        shippingAddress: addrEl.value.trim() + (mosque ? ' (মসজিদে দানের জন্য · ডেলিভারি ফ্রি)' : ''),
         shippingCity: inside ? 'Dhaka' : 'Outside Dhaka',
         paymentMethod: CHECKOUT.paymentCod,
         items: [{
@@ -183,129 +301,16 @@ export function startRuntime(root: HTMLElement, opt: MurdaRuntimeOptions, M: Mur
     }
   }, sig);
 
-  /* sticky order bar: after the hero button leaves, until the form shows */
-  let heroGone = false;
-  let formIn = false;
-  const bar = $('bar');
-  function updBar() { bar.classList.toggle('on', heroGone && !formIn && !panel.classList.contains('ok')); }
-  const io2 = new IntersectionObserver(([e]) => { heroGone = !e.isIntersecting && e.boundingClientRect.top < 0; updBar(); });
-  io2.observe($('heroCta'));
-  const io3 = new IntersectionObserver(([e]) => { formIn = e.isIntersecting; updBar(); }, { threshold: 0.05 });
-  io3.observe($('order'));
-  observers.push(io2, io3);
-
-  /* the ad's own sound: browsers allow it only after a tap */
-  const aud = $<HTMLAudioElement>('aud');
-  const snd = $('snd');
-  function setSound(on: boolean) {
-    if (on) {
-      aud.play().then(() => {
-        snd.classList.add('on');
-        snd.setAttribute('aria-pressed', 'true');
-        $('sndT').textContent = 'শব্দ চলছে';
-      }).catch(() => {});
-    } else {
-      aud.pause();
-      snd.classList.remove('on');
-      snd.setAttribute('aria-pressed', 'false');
-      $('sndT').textContent = 'শব্দ';
-    }
-  }
-  snd.addEventListener('click', () => setSound(aud.paused), sig);
   $<HTMLAnchorElement>('waOrder').href =
     'https://wa.me/' + opt.whatsappNumber + '?text=' + encodeURIComponent('আসসালামু আলাইকুম। আমি স্মার্ট মুর্দা মশারী অর্ডার করতে চাই।');
 
-  /* full film: curtains part, the whole ad plays with its sound; closing returns you where you were */
-  const film = $('film');
-  const fv = $<HTMLVideoElement>('fv');
-  let hadSound = false;
-  let lastFocus: Element | null = null;
-  function openFilm() {
-    lastFocus = document.activeElement;
-    hadSound = !aud.paused;
-    if (hadSound) setSound(false);
-    if (!fv.getAttribute('src')) fv.src = fv.dataset.src!;
-    film.classList.add('on');
-    document.documentElement.style.overflow = 'hidden';
-    M.lenis?.stop();
-    fv.currentTime = 0;
-    fv.muted = false;
-    fv.play().catch(() => {});
-    requestAnimationFrame(() => requestAnimationFrame(() => film.classList.add('open')));
-    $('fx').focus({ preventScroll: true });
-  }
-  function closeFilm(go: boolean) {
-    fv.pause();
-    film.classList.remove('open');
-    setTimeout(() => {
-      film.classList.remove('on');
-      document.documentElement.style.overflow = '';
-      M.lenis?.start();
-      if (hadSound) setSound(true);
-      if (go) {
-        if (M.lenis) M.lenis.scrollTo('#order', { duration: 1.6 });
-        else $('order').scrollIntoView({ behavior: 'smooth' });
-      } else if (lastFocus instanceof HTMLElement) lastFocus.focus({ preventScroll: true });
-    }, reduce ? 0 : 700);
-  }
-  $('listen').addEventListener('click', openFilm, sig);
-  $('fx').addEventListener('click', () => closeFilm(false), sig);
-  $('forder').addEventListener('click', (e) => { e.preventDefault(); closeFilm(true); }, sig);
-  $('ftap').addEventListener('click', () => { if (fv.paused) fv.play().catch(() => {}); else fv.pause(); }, sig);
-  fv.addEventListener('timeupdate', () => { $('fp').style.transform = 'scaleX(' + (fv.currentTime / (fv.duration || 50)).toFixed(4) + ')'; }, sig);
-  fv.addEventListener('ended', () => closeFilm(true), sig);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && film.classList.contains('on')) closeFilm(false); }, sig);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && !aud.paused) { aud.pause(); aud.dataset.resume = '1'; }
-    else if (!document.hidden && aud.dataset.resume) { aud.play().catch(() => {}); delete aud.dataset.resume; }
-  }, sig);
-
-  /* nav hides on the way down, returns on the way up; gold line = how far you are */
-  let lastY = 0;
-  const nav = $('nav');
-  const prog = $('prog');
-  addEventListener('scroll', () => {
-    const y = scrollY;
-    nav.classList.toggle('hide', y > lastY && y > 200);
-    lastY = y;
-    prog.style.transform = 'scaleX(' + (y / (document.documentElement.scrollHeight - innerHeight)).toFixed(4) + ')';
-  }, { passive: true, signal: ac.signal });
-
-  /* scene value for the 3D camera: blends while the next section rises from 85% to 15% of the screen */
-  const secs = [...root.querySelectorAll<HTMLElement>('[data-scene]')];
-  const order = $('order');
-  const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  M.sceneAt = () => {
-    const vh = innerHeight;
-    let s = 0;
-    for (let i = 1; i < secs.length; i++) s += sm(vh * 0.85, vh * 0.15, secs[i].getBoundingClientRect().top);
-    const ot = order.getBoundingClientRect().top;
-    return { s, white: sm(vh * 1.3, vh * 0.7, ot), gone: ot < -vh * 0.2 };
-  };
-  const light = $('light');
-  const LL = light.children[0] as HTMLElement;
-  const LR = light.children[1] as HTMLElement;
-  const bodyBg = document.body.style.background;
-  function lightTick() {
-    const { white } = M.sceneAt();
-    const k = 1 - white;
-    light.style.visibility = white > 0 ? 'visible' : 'hidden';
-    LL.style.transform = 'translateX(' + (-101 * k).toFixed(2) + '%)';
-    LR.style.transform = 'translateX(' + (101 * k).toFixed(2) + '%)';
-    light.style.setProperty('--seam', (1 - Math.max(0, (white - 0.85) / 0.15)).toFixed(3));
-    document.body.style.background = white > 0.98 ? '#f2ede3' : '#0a0908';
-  }
-  addEventListener('scroll', lightTick, { passive: true, signal: ac.signal });
-  lightTick();
-
   return () => {
     ac.abort();
-    clearTimeout(pixelWait);
+    stopFirst();
+    timers.forEach((t) => clearTimeout(t));
     observers.forEach((o) => o.disconnect());
-    cancelAnimationFrame(odoRaf);
-    aud.pause();
-    fv.pause();
-    document.documentElement.style.overflow = '';
+    v.pause();
+    hl.remove();
     document.body.style.background = bodyBg;
   };
 }
