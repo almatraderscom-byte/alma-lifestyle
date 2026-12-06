@@ -1,31 +1,28 @@
 'use client';
 
 /**
- * Murda moshari ad landing (/murda) — approved round 6 design, shipped 1:1.
+ * Murda moshari ad landing (/murda) — full-video design approved 2026-12-06, shipped 1:1.
  * The markup is static HTML rendered on the server (fast first paint for ad clicks);
- * the runtime, motion and 3D layers bind to it after hydration and clean up on unmount.
+ * the runtime binds to it after hydration and cleans up on unmount.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { buildMurdaMarkup } from './markup';
-import { bn, type MurdaRuntimeOptions, type MurdaShared } from './runtime';
+import { bn, type MurdaRuntimeOptions } from './runtime';
 import './murda-cinema.css';
 
 export interface MurdaCinemaProps extends MurdaRuntimeOptions {
   compareAtPrice: number | null;
-  fontClassName: string;
 }
 
 export function MurdaCinema(props: MurdaCinemaProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const { price, compareAtPrice, dhakaCharge, outsideCharge, freeThreshold, fontClassName } = props;
+  const { price, compareAtPrice, dhakaCharge, outsideCharge, freeThreshold } = props;
 
   const html = useMemo(
     () =>
       buildMurdaMarkup({
         PRICE: '৳' + bn(price),
         COMPARE: compareAtPrice && compareAtPrice > price ? '<s>৳' + bn(compareAtPrice) + '</s>' : '',
-        DHAKA_V: 'dhaka',
-        OUT_V: 'outside',
         DHAKA: '৳' + bn(dhakaCharge),
         OUT: '৳' + bn(outsideCharge),
         FREE_NOTE: freeThreshold > 0 ? ' ৳' + bn(freeThreshold) + ' বা তার বেশি অর্ডারে ডেলিভারি ফ্রি।' : '',
@@ -36,26 +33,14 @@ export function MurdaCinema(props: MurdaCinemaProps) {
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const M: MurdaShared = {
-      reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      D: '০১২৩৪৫৬৭৮৯',
-      vel: 0,
-      sceneAt: () => ({ s: 0, white: 0, gone: false }),
-    };
     let cancelled = false;
-    const stops: Array<() => void> = [];
-    (async () => {
-      const [{ startRuntime }, { startMotion }] = await Promise.all([import('./runtime'), import('./motion')]);
-      if (cancelled) return;
-      stops.push(startRuntime(root, props, M));
-      stops.push(startMotion(root, M));
-      const { startHall } = await import('./hall');
-      if (cancelled) return;
-      stops.push(startHall(root, M));
-    })();
+    let stop: (() => void) | undefined;
+    import('./runtime').then(({ startRuntime }) => {
+      if (!cancelled) stop = startRuntime(root, props);
+    });
     return () => {
       cancelled = true;
-      stops.reverse().forEach((stop) => stop());
+      stop?.();
     };
     // The page is built once per visit; props come from the server render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,7 +49,7 @@ export function MurdaCinema(props: MurdaCinemaProps) {
   return (
     <div
       ref={rootRef}
-      className={'mc ' + fontClassName}
+      className="mc js"
       suppressHydrationWarning
       dangerouslySetInnerHTML={{ __html: html }}
     />
